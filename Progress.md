@@ -655,24 +655,223 @@ if(submittedToken == null || !submittedToken.equals(csrfToken)) {
 }
 ```
 
-## 3. Other Vulnerabilities - 1 example for each different vuln - chosing based on SPotBugs or Zap
-### 3.1 
-### 3.2 
-### 3.3 
+## 3. Other Vulnerabilities
+
+Each vulnerability was identified via SpotBugs (FindSecBugs) and confirmed through penetration testing. All three are distinct from XSS, SQLi, CSRF, and Cookie issues.
 
 ---
 
-**Cookie Without SameSite Attribute**
+### 3.1 XXE - XML External Entity Injection
 
-ZAP also flagged that cookies are set without a `SameSite` attribute. This attribute controls whether cookies are sent on cross-origin requests. Without it, browsers default to `SameSite=None` or `Lax` depending on the browser, potentially allowing cookies to be sent in CSRF attacks.
+**File:** `xxe.java` (line 53) | **Endpoint:** POST `/xxe.do`
 
-**Fix:**
+XXE (XML External Entity) is a vulnerability that occurs when an XML parser processes external entity references defined in a DTD (Document Type Definition) within the XML input. An attacker can craft malicious XML that instructs the parser to read local files from the server, perform server-side requests to internal services, or even cause denial of service. It is listed as part of OWASP Top 10 (A05:2021 - Security Misconfiguration).
+
+#### 3.1.1. Static Analysis (SpotBugs)
+
+SpotBugs flagged `XXE_DOCUMENT` on `xxe.java:53` - the use of `DocumentBuilder.parse()` without disabling external entities.
+
+![SpotBugs XXE finding](screenshots/xxe/spotbugs.png)
+
+#### 3.1.2. Vulnerable Code
 
 ```java
-cookie.setAttribute("SameSite", "Strict");
+DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+DocumentBuilder builder = factory.newDocumentBuilder();
+InputSource is = new InputSource(xml);
+Document doc = builder.parse(is);
 ```
 
-`Strict` means the cookie is never sent on cross-origin requests, completely blocking CSRF even without a token.
+The `DocumentBuilderFactory` is created with default settings, which allow DTDs and external entities. The XML input comes directly from the HTTP request body (`request.getInputStream()`) with no sanitization. This means any user can send crafted XML with a `<!DOCTYPE>` declaration containing external entity references, and the server will resolve them.
 
+#### 3.1.3. Exploit
+
+<!-- Screenshot: XXE page before attack -->
+![XXE page](screenshots/xxe/page_before.png)
+
+The application provides an XXE demo page at `/vulnerability/Injection/xxe.jsp` with a "Send Request" button that sends a sample XML to the `/xxe.do` endpoint. We intercepted this request and replaced the XML body with a malicious payload containing an external entity that reads `/etc/passwd` from the server's filesystem:
+
+<!-- Screenshot: exploit result showing /etc/passwd -->
+![XXE exploit result](screenshots/xxe/exploit_result.png)
+
+Payload used (via browser console on the XXE page):
+```javascript
+fetch('/xxe.do', {
+  method: 'POST',
+  body: '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><users><username>&xxe;</username><email>test@test.com</email></users>'
+}).then(r => r.text()).then(t => document.getElementById('result').innerHTML = t)
+```
+
+The `<!DOCTYPE>` declaration defines an external entity `xxe` that points to `file:///etc/passwd`. When the parser encounters `&xxe;` in the XML body, it replaces it with the contents of that file. The server then returns the parsed result, exposing the full contents of `/etc/passwd` to the attacker. In a real scenario, an attacker could use this to read application configuration files, source code, or any file accessible to the server process.
+
+#### 3.1.4. Fix
+
+```java
+DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+DocumentBuilder builder = factory.newDocumentBuilder();
+```
+
+The fix disables DTD processing entirely via `disallow-doctype-decl`, which prevents the parser from accepting any `<!DOCTYPE>` declarations. As an additional layer of defense, we also disable external general and parameter entities explicitly. With these features set, any XML containing a DTD will be rejected immediately with a parsing error, making XXE exploitation impossible.
+
+<!-- Screenshot: exploit blocked after fix -->
+![XXE fix verification](screenshots/xxe/fix_blocked.png)
+
+<!-- Screenshot: SpotBugs after fix -->
+![SpotBugs after fix](screenshots/xxe/spotbugs_after_fix.png)
+
+---
+
+### 3.2 XPath Injection
+
+**File:** `XPathQuery.java` (lines 51-55) | **Endpoint:** POST `/XPathQuery.do`
+
+XPath Injection is an attack technique similar to SQL Injection, but targeting XPath queries used to navigate XML documents. When user input is concatenated directly into an XPath expression, an attacker can manipulate the query logic to bypass authentication, extract data, or enumerate the XML structure. Unlike SQL Injection which targets databases, XPath Injection targets XML data stores.
+
+#### 3.2.1. Static Analysis (SpotBugs)
+
+SpotBugs flagged `XPATH_INJECTION` on `XPathQuery.java:55` - user input concatenated directly into an XPath expression.
+
+![SpotBugs XPath finding](screenshots/xpath/spotbugs.png)
+
+#### 3.2.2. Vulnerable Code
+
+```java
+String user = request.getParameter("username");
+String pass = request.getParameter("password");
+
+String xPression = "/users/user[username='" + user + "' and password='"
+    + pass + "']/name";
+String name = xPath.compile(xPression).evaluate(xDoc);
+```
+
+The `username` and `password` parameters come directly from the HTTP request and are concatenated into the XPath expression using string concatenation. This is the XPath equivalent of SQL Injection: the query is built dynamically with untrusted input, allowing an attacker to inject XPath operators and modify the query logic. The XML document being queried (`WEB-INF/users.xml`) contains usernames, passwords, and emails in plaintext.
+
+#### 3.2.3. Exploit
+
+<!-- Screenshot: XPath login page before attack -->
+![XPath login page](screenshots/xpath/page_before.png)
+
+The application provides an XPath-based login form at `/vulnerability/Injection/xpath_login.jsp`. We entered `' or '1'='1` as both username and password:
+
+<!-- Screenshot: successful bypass showing "Hello NEO" -->
+![XPath injection bypass](screenshots/xpath/exploit_result.png)
+
+This transforms the intended query:
+```xpath
+/users/user[username='admin' and password='secret']/name
+```
+Into:
+```xpath
+/users/user[username='' or '1'='1' and password='' or '1'='1']/name
+```
+
+The injected `or '1'='1'` conditions are always true, so the query matches every `<user>` element in the XML document. The `evaluate()` method returns the first match, which is user "NEO", effectively bypassing authentication without knowing any valid credentials.
+
+#### 3.2.4. Fix
+
+```java
+final String userInput = user;
+final String passInput = pass;
+xPath.setXPathVariableResolver(new javax.xml.xpath.XPathVariableResolver() {
+    @Override
+    public Object resolveVariable(javax.xml.namespace.QName variableName) {
+        if ("username".equals(variableName.getLocalPart())) return userInput;
+        if ("password".equals(variableName.getLocalPart())) return passInput;
+        return null;
+    }
+});
+
+String xPression = "/users/user[username=$username and password=$password]/name";
+String name = xPath.compile(xPression).evaluate(xDoc);
+```
+
+The fix uses `XPathVariableResolver` to parameterize the query, which is the XPath equivalent of prepared statements in SQL. Instead of concatenating user input into the expression string, we use variables (`$username`, `$password`) that are resolved at evaluation time by the custom resolver. This way, the user input is always treated as a literal string value, never as part of the XPath syntax, making injection impossible regardless of what characters the input contains.
+
+<!-- Screenshot: exploit blocked after fix -->
+![XPath fix verification](screenshots/xpath/fix_blocked.png)
+
+<!-- Screenshot: SpotBugs clean after fix -->
+![SpotBugs clean](screenshots/xpath/spotbugs_after_fix.png)
+
+---
+
+### 3.3 Path Traversal / Unvalidated Forward
+
+**File:** `ForwardMe.java` (lines 43-48) | **Endpoint:** GET `/ForwardMe?location=...`
+
+Path Traversal via Unvalidated Forward occurs when a server-side forward mechanism (like Java's `RequestDispatcher`) accepts a user-controlled path without validation. Unlike an open redirect (which sends the user's browser to a different URL), a server-side forward happens internally within the application server. This is more dangerous because it can access resources that are normally protected from direct browser access, such as files under `WEB-INF/`, which contain configuration, source code, and credentials. This is classified under OWASP Top 10 as A01:2021 - Broken Access Control.
+
+#### 3.3.1. Static Analysis (SpotBugs)
+
+SpotBugs flagged `REQUESTDISPATCHER_FILE_DISCLOSURE` and `PATH_TRAVERSAL_IN` on `ForwardMe.java` - unvalidated user input passed to `RequestDispatcher.forward()`.
+
+![SpotBugs Path Traversal finding](screenshots/path_traversal/spotbugs.png)
+
+#### 3.3.2. Vulnerable Code
+
+```java
+String location = request.getParameter("location");
+RequestDispatcher dispatcher = getServletContext()
+    .getRequestDispatcher(location);
+dispatcher.forward(request, response);
+```
+
+The `location` parameter comes directly from the HTTP request with no validation whatsoever. The `getRequestDispatcher()` method can resolve any path within the application context, including protected directories like `WEB-INF/`. Since this is a server-side forward (not a client redirect), the servlet container serves the file's content directly to the user, bypassing the security restrictions that normally prevent browsers from accessing `WEB-INF/` resources.
+
+#### 3.3.3. Exploit
+
+The application provides a page at `/vulnerability/unvalidated/OpenForward.jsp` with legitimate forward links to the home page, login, and forum:
+
+<!-- Screenshot: OpenForward page -->
+![Forward page](screenshots/path_traversal/page_before.png)
+
+By manipulating the `location` parameter, an attacker can access any internal resource:
+
+**1) Exposing servlet configuration:**
+```
+https://localhost:8081/ForwardMe?location=/WEB-INF/web.xml
+```
+![web.xml exposed](screenshots/path_traversal/exploit_result.png)
+
+This reveals all servlet mappings, controller class names, and URL patterns, giving the attacker a complete map of the application's attack surface.
+
+**2) Exposing database credentials:**
+```
+https://localhost:8081/ForwardMe?location=/WEB-INF/config.properties
+```
+![config.properties exposed](screenshots/path_traversal/exploit_result_2.png)
+
+This exposes the database connection string, username, and password. With these credentials, an attacker could connect directly to the database, bypassing the application entirely, and read, modify, or delete any data.
+
+#### 3.3.4. Fix
+
+```java
+String location = request.getParameter("location");
+java.util.Set<String> allowed = new java.util.HashSet<>(java.util.Arrays.asList(
+    "/index.jsp", "/login.jsp", "/vulnerability/forum.jsp"
+));
+if (location != null && allowed.contains(location)) {
+    RequestDispatcher dispatcher = getServletContext()
+        .getRequestDispatcher(location);
+    dispatcher.forward(request, response);
+} else {
+    out.print("Invalid forward location");
+}
+```
+
+The fix implements a whitelist approach: only a predefined set of known-safe destinations are allowed. Any `location` value not in the whitelist is rejected with an error message. A whitelist is preferred over a blacklist (e.g., blocking paths containing "WEB-INF") because blacklists can often be bypassed with encoding tricks or alternative path representations (e.g., URL encoding, double dots). With a whitelist, only explicitly approved paths are forwarded, eliminating the vulnerability entirely.
+
+<!-- Screenshot: exploit blocked after fix -->
+![Path Traversal fix verification](screenshots/path_traversal/fix_blocked.png)
+
+Note: SpotBugs continues to flag this after the fix because it detects the `getRequestDispatcher(location)` pattern where `location` originates from user input, without understanding the whitelist validation. The exploit screenshot above confirms the vulnerability is effectively mitigated.
+
+<!-- Screenshot: SpotBugs after fix -->
+![SpotBugs after fix](screenshots/path_traversal/spotbugs_after_fix.png)
+
+---
 
 ## References
