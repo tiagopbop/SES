@@ -349,33 +349,330 @@ response.addCookie(privilege);
 
 ### 1.3 Password Recovery
 
-#### 1.3.1 Password XSS
+#### 1.3.1. Password Recovery XSS
 
-#### 1.3.2. Password SQLi
+The only real XSS vulnerability in the password recovery flow is in `forgotpassword.jsp`, where the username and password are fetched from the DB and printed raw:
 
-#### 1.3.3. Password Cookies
+```java
+out.print("Hello " + rs.getString("username") + ", <b class='success'> Your Password is: " + rs.getString("password"));
+```
 
-### 1.4 My Profile
+If a malicious username was stored in the DB (e.g. via a crafted registration), it would execute here when the password recovery page renders it.
 
-#### 1.4.1. Profile XSS
+**Exploit:**
 
-#### 1.4.2. Profile SQLi
+Register an account with this as the username:
 
-#### 1.4.3. Profile Cookies
+`<script>alert('XSS')</script>`
+
+Then trigger the password recovery for that account. The script executes when the page renders the username from the DB.
+
+**Fix:**
+
+Import at the top of `forgotpassword.jsp`:
+
+`<%@page import="org.apache.commons.text.StringEscapeUtils"%>`
+
+```java
+out.print("Hello " + StringEscapeUtils.escapeHtml4(rs.getString("username")) 
+    + ", <b class='success'> Your Password is: " 
+    + StringEscapeUtils.escapeHtml4(rs.getString("password")));
+```
+
+---
+
+#### 1.3.2. Password Recovery SQLi
+
+Two SQL injection vulnerabilities exist in the password recovery flow.
+
+**Vulnerable code in `forgotpassword.jsp`:**
+
+```java
+rs = stmt.executeQuery("select * from users where username='"
+    + request.getParameter("username").trim()
+    + "' and secret='" + request.getParameter("secret") + "'");
+```
+
+Both `username` and `secret` come directly from POST parameters with no sanitization.
+
+**Vulnerable code in `changepassword.jsp`:**
+
+```java
+stmt.executeUpdate("Update users set password='" + pass + "' where id=" + id);
+```
+
+`pass` comes from `request.getParameter("password")` and is concatenated directly. `id` comes from the session so it is not injectable, but `pass` is enough.
+
+**Exploit for `forgotpassword.jsp`:**
+
+Enter this as the username in the recovery form:
+
+`' OR '1'='1`
+
+Produces:
+
+```sql
+select * from users where username='' OR '1'='1' and secret='...'
+```
+
+This returns the first user in the DB, bypassing the secret question entirely.
+
+**Exploit for `changepassword.jsp`:**
+
+Enter this as the new password:
+
+`anything' WHERE id=1; --`
+
+Produces:
+
+```sql
+Update users set password='anything' WHERE id=1; --' where id=...
+```
+
+This updates the admin's password instead of the logged-in user's.
+
+**Fix for `forgotpassword.jsp`:**
+
+```java
+PreparedStatement ps = con.prepareStatement(
+    "SELECT * FROM users WHERE username = ? AND secret = ?"
+);
+ps.setString(1, request.getParameter("username").trim());
+ps.setString(2, request.getParameter("secret"));
+ResultSet rs = ps.executeQuery();
+```
+
+**Fix for `changepassword.jsp`:**
+
+```java
+PreparedStatement ps = con.prepareStatement(
+    "UPDATE users SET password = ? WHERE id = ?"
+);
+ps.setString(1, pass);
+ps.setInt(2, Integer.parseInt(id));
+ps.executeUpdate();
+```
+
+Add the import to both files:
+
+`<%@page import="java.sql.PreparedStatement"%>`
+
+---
+
+#### 1.3.3. Password Recovery Cookies
+
+
+
+### 1.4 Change Info
+
+#### 1.4.1. Change Info XSS
+
+The `info` parameter from the request is used only in a SQL statement and never printed back to the page, so there is no reflected XSS vector here.
+
+---
+
+#### 1.4.2. Change Info SQLi
+
+Two SQL injection vulnerabilities exist in `changeinfo.jsp`, both updating user fields with raw request parameters.
+
+**Vulnerable code:**
+
+```java
+String info = request.getParameter("info");
+String id = session.getAttribute("userid").toString();
+
+stmt.executeUpdate("Update users set about='" + info + "' where id=" + id);
+```
+
+```java
+stmt.executeUpdate("Update users set email='" + email + "' where id=" + id);
+```
+
+`info` and `email` come directly from `request.getParameter()`. `id` comes from the session so it is not injectable, but the other two parameters are enough.
+
+**Exploit:**
+
+Enter this as the info field:
+
+`anything' WHERE id=1; --`
+
+Produces:
+
+```sql
+Update users set about='anything' WHERE id=1; --' where id=...
+```
+
+This overwrites the admin's `about` field instead of the logged-in user's, by hijacking the WHERE clause.
+
+**Fix:**
+
+```java
+PreparedStatement ps = con.prepareStatement(
+    "UPDATE users SET about = ? WHERE id = ?"
+);
+ps.setString(1, info);
+ps.setInt(2, Integer.parseInt(id));
+ps.executeUpdate();
+```
+
+```java
+PreparedStatement ps = con.prepareStatement(
+    "UPDATE users SET email = ? WHERE id = ?"
+);
+ps.setString(1, email);
+ps.setInt(2, Integer.parseInt(id));
+ps.executeUpdate();
+```
+
+Add the import at the top of `changeinfo.jsp`:
+
+`<%@page import="java.sql.PreparedStatement"%>`
+
+---
+
+#### 1.4.3. Change Info Cookies
 
 
 
 
 ## 2. CSRF
+
 ### 2.1 Change Password
 
-### 2.2 Change Info?
+#### Attack
+
+CSRF works because browsers automatically attach cookies to every request, regardless of where the request originated. Since `changepassword.jsp` only checks that the user is logged in via session, any page can trigger it on the victim's behalf.
+
+An attacker hosts this malicious page:
+
+```html
+<html>
+  <body>
+    <form id="csrf" action="https://localhost:8081/changepassword.jsp" method="POST">
+      <input type="hidden" name="password" value="hacked"/>
+      <input type="hidden" name="confirmpassword" value="hacked"/>
+      <input type="hidden" name="change" value="Change"/>
+    </form>
+    <script>document.getElementById('csrf').submit();</script>
+  </body>
+</html>
+```
+
+If a logged-in victim visits this page, the form auto-submits silently. The browser includes the victim's session cookies automatically and the server processes it as a legitimate password change.
+
+#### Fix — Synchronization Token
+
+The synchronization token scheme works as follows:
+1. When the form page loads, the server generates a random token and stores it in the session
+2. The token is embedded as a hidden field in the form
+3. On POST, the server checks the submitted token matches the one in the session
+4. An attacker's page cannot know the token, so forged requests are rejected
+
+Generate and store the token when the page loads:
+
+```jsp
+if(session.getAttribute("csrfToken") == null) {
+    String token = java.util.UUID.randomUUID().toString();
+    session.setAttribute("csrfToken", token);
+}
+String csrfToken = session.getAttribute("csrfToken").toString();
+```
+
+Add the hidden field inside the form:
+
+```html
+<input type="hidden" name="csrfToken" value="<%= csrfToken %>"/>
+```
+
+Validate before processing the POST:
+
+```jsp
+String submittedToken = request.getParameter("csrfToken");
+if(submittedToken == null || !submittedToken.equals(csrfToken)) {
+    out.print("<b class='fail'>Invalid request - CSRF token mismatch</b>");
+} else {
+    // process password change normally
+    // regenerate token after successful use
+    session.setAttribute("csrfToken", java.util.UUID.randomUUID().toString());
+}
+```
+
+---
+
+### 2.2 Change Info
+
+#### Attack
+
+`change-info.jsp` uses `method="GET"`, making the attack even simpler — no form needed. A single image tag is enough:
+
+```html
+<img src="https://localhost:8081/change-info.jsp?info=hacked&change=Change"/>
+```
+
+The victim's browser loads this "image", which triggers the GET request with session cookies attached, silently updating their info.
+
+ZAP confirms the vulnerability through a passive scan alert on `change-info.jsp`:
+
+> **Cookie Without SameSite Attribute** — `https://localhost:8081/vulnerability/csrf/change-info.jsp`
+
+The absence of the `SameSite` attribute on cookies means the browser will attach them to cross-origin requests, which is exactly what a CSRF attack relies on.
+
+#### Fix - Synchronization Token + Switch to POST
+
+State-changing operations should never use GET, so the form method must be changed first. Then the same token scheme is applied.
+
+Change the form method:
+
+```html
+<form action="change-info.jsp" method="POST">
+```
+
+Generate and store the token when the page loads:
+
+```jsp
+if(session.getAttribute("csrfToken") == null) {
+    String token = java.util.UUID.randomUUID().toString();
+    session.setAttribute("csrfToken", token);
+}
+String csrfToken = session.getAttribute("csrfToken").toString();
+```
+
+Add the hidden field inside the form:
+
+```html
+<input type="hidden" name="csrfToken" value="<%= csrfToken %>"/>
+```
+
+Validate before processing:
+
+```jsp
+String submittedToken = request.getParameter("csrfToken");
+if(submittedToken == null || !submittedToken.equals(csrfToken)) {
+    out.print("<b class='fail'>Invalid request - CSRF token mismatch</b>");
+} else {
+    // process info change normally
+    session.setAttribute("csrfToken", java.util.UUID.randomUUID().toString());
+}
+```
 
 ## 3. Other Vulnerabilities - 1 example for each different vuln - chosing based on SPotBugs or Zap
 ### 3.1 
 ### 3.2 
 ### 3.3 
 
+---
+
+**Cookie Without SameSite Attribute**
+
+ZAP also flagged that cookies are set without a `SameSite` attribute. This attribute controls whether cookies are sent on cross-origin requests. Without it, browsers default to `SameSite=None` or `Lax` depending on the browser, potentially allowing cookies to be sent in CSRF attacks.
+
+**Fix:**
+
+```java
+cookie.setAttribute("SameSite", "Strict");
+```
+
+`Strict` means the cookie is never sent on cross-origin requests, completely blocking CSRF even without a token.
 
 
 ## References
