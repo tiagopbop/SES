@@ -1,0 +1,108 @@
+\documentclass[11pt]{article}
+
+% --------------------------------------------------------
+% XeLaTeX/LuaLaTeX-only packages
+% --------------------------------------------------------
+\usepackage{fontspec}
+
+% Choose ONE language
+\usepackage[english]{babel}
+
+% --------------------------------------------------------
+% General packages
+% --------------------------------------------------------
+\usepackage{amsmath, amsfonts, amssymb}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{array}
+\usepackage{adjustbox}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[table]{xcolor}
+\usepackage[colorinlistoftodos]{todonotes}
+\usepackage{colortbl}
+\usepackage[nottoc,numbib]{tocbibind}
+\usepackage[margin=1.2in]{geometry}
+\usepackage{listings}
+\usepackage{xurl}      
+\usepackage{mdframed} 
+\usepackage{verbatim}  
+\usepackage{xurl}
+% Listings config
+\lstset{
+  numbers=left,
+  breaklines=true,
+  tabsize=2,
+  language=java,
+  basicstyle=\footnotesize,
+}
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinelanguage{JavaScript}{
+  keywords={break, case, catch, continue, debugger, default, delete, do, else, false, finally, for, function, if, in, instanceof, new, null, return, switch, this, throw, true, try, typeof, var, void, while, with},
+  morekeywords={class, export, boolean, throw, implements, import, this},
+  ndkeywords={class, export, boolean, throw, implements, import, this},
+  keywordstyle=\color{blue}\bfseries,
+  ndkeywordstyle=\color{darkgray}\bfseries,
+  identifierstyle=\color{black},
+  sensitive=false,
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  commentstyle=\color{codegreen}\ttfamily,
+  stringstyle=\color{codepurple}\ttfamily,
+  morestring=[b]',
+  morestring=[b]"
+}
+
+\lstset{
+    language=JavaScript,      
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2,
+    frame=single,
+    extendedchars=true,
+    inputencoding=utf8
+}
+
+\setmainfont[
+  BoldFont={RobotoCondensed-Bold},
+  ItalicFont={RobotoCondensed-LightItalic},
+  BoldItalicFont={RobotoCondensed-BoldItalic},
+]{Roboto-Light}
+
+\renewcommand{\baselinestretch}{1.3}
+
+\begin{document}
+
+\input{cover}
+
+\tableofcontents
+\newpage
+
+\input{content}
+
+\bibliographystyle{plain} 
+\nocite{*}              
+\bibliography{references}
+
+\end{document}
