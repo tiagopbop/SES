@@ -1,0 +1,269 @@
+
+\appendix
+\section{Appendix: Screenshots}
+
+% ═══════════════════════════════════════════════
+% Section 1: XSS, SQLi, and Cookies
+% ═══════════════════════════════════════════════
+
+\subsection{Forum}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{forum/forum_spot1}
+    \caption{SpotBugs XSS warnings in forum files}
+    \label{fig:forum_spot1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{forum/forum_simple_exploit}
+    \caption{XSS payload executing on forum page}
+    \label{fig:forum_simple_exploit}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{forum/forum_sqli_simple_exploit}
+    \caption{Injected post appearing in the forum list}
+    \label{fig:forum_sqli_simple_exploit}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{forum/forum_sqli1_fix}
+    \caption{SpotBugs no longer flags SQLi after fix}
+    \label{fig:forum_sqli1_fix}
+\end{figure}
+
+\subsection{Login}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/login_spot1}
+    \caption{SpotBugs XSS warnings in login.jsp}
+    \label{fig:login_spot1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/login_simple_exploit1}
+    \caption{XSS payload executing on login page}
+    \label{fig:login_simple_exploit1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/login_sqli1}
+    \caption{SpotBugs SQL injection warning in LoginValidator}
+    \label{fig:login_sqli1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/login_cookies}
+    \caption{Cookies missing HttpOnly and Secure flags (before fix)}
+    \label{fig:login_cookies}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/login_full_fix}
+    \caption{Cookies with HttpOnly and Secure flags after fix}
+    \label{fig:login_full_fix}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/jsessionid_zap}
+    \caption{ZAP passive scan alerts: Cookie No HttpOnly Flag and Cookie without SameSite Attribute on JSESSIONID}
+    \label{fig:jsessionid_zap}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/session_hijack}
+    \caption{Session hijacking: attacker authenticated as victim by injecting stolen JSESSIONID}
+    \label{fig:session_hijack}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{login/session_hijack_fix}
+    \caption{After fix: \texttt{document.cookie} no longer exposes JSESSIONID due to HttpOnly flag}
+    \label{fig:session_hijack_fix}
+\end{figure}
+
+\subsection{Password Recovery}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{password_recovery/forgot_password_spot1}
+    \caption{SpotBugs XSS warning in ForgotPassword.jsp}
+    \label{fig:forgot_password_spot1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{password_recovery/forgotpassword_sqli1}
+    \caption{SpotBugs SQL injection warning in ForgotPassword.jsp}
+    \label{fig:forgotpassword_sqli1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{password_recovery/changepassword_sqli1}
+    \caption{SpotBugs SQL injection warning in changepassword.jsp}
+    \label{fig:changepassword_sqli1}
+\end{figure}
+
+\subsection{Change Info}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{change_info/changeinfo_sqli1}
+    \caption{SpotBugs SQL injection warning in changeinfo.jsp}
+    \label{fig:changeinfo_sqli1}
+\end{figure}
+
+% ═══════════════════════════════════════════════
+% Section 2: CSRF
+% ═══════════════════════════════════════════════
+
+\subsection{CSRF}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{csrf/forgotpassword_csfr}
+    \caption{ZAP detecting Absence of Anti-CSRF Tokens across application forms}
+    \label{fig:csrf_zap}
+\end{figure}
+
+% ═══════════════════════════════════════════════
+% Section 3: Other Vulnerabilities
+% ═══════════════════════════════════════════════
+
+\subsection{Path Traversal}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{path_traversal/page_before}
+    \caption{OpenForward.jsp page with legitimate forward links}
+    \label{fig:pt_page_before}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{path_traversal/spotbugs}
+    \caption{SpotBugs flags RequestDispatcher File Disclosure in ForwardMe.java}
+    \label{fig:pt_spotbugs}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{path_traversal/exploit_result}
+    \caption{web.xml exposed via path traversal, all servlet mappings visible}
+    \label{fig:pt_exploit1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{path_traversal/exploit_result_2}
+    \caption{config.properties exposed, database credentials leaked}
+    \label{fig:pt_exploit2}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{path_traversal/fix_blocked}
+    \caption{After fix, attempt to access web.xml is blocked}
+    \label{fig:pt_fix_blocked}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{path_traversal/spotbugs_after_fix}
+    \caption{SpotBugs after fix, RequestDispatcher File Disclosure no longer flagged}
+    \label{fig:pt_spotbugs_after}
+\end{figure}
+
+\subsection{XPath Injection}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xpath/page_before}
+    \caption{XPath login page with injection payload in both fields}
+    \label{fig:xpath_page_before}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xpath/spotbugs}
+    \caption{SpotBugs flags Potential XPath Injection in XPathQuery.java}
+    \label{fig:xpath_spotbugs}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xpath/exploit_result}
+    \caption{Successful authentication bypass, logged in as NEO without credentials}
+    \label{fig:xpath_exploit}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xpath/fix_blocked}
+    \caption{After fix, injection payload rejected with ``Invalid Credentials''}
+    \label{fig:xpath_fix_blocked}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xpath/fix_working}
+    \caption{After fix, legitimate credentials still work correctly}
+    \label{fig:xpath_fix_working}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xpath/spotbugs_after_fix}
+    \caption{SpotBugs after fix, XPath Injection no longer flagged}
+    \label{fig:xpath_spotbugs_after}
+\end{figure}
+
+\subsection{XXE}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xxe/page_before}
+    \caption{XXE page, normal operation with legitimate XML request}
+    \label{fig:xxe_page_before}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xxe/spotbugs}
+    \caption{SpotBugs flags XXE vulnerability using DocumentBuilder in xxe.java}
+    \label{fig:xxe_spotbugs}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xxe/exploit_result}
+    \caption{XXE exploit, contents of /etc/passwd returned by the server}
+    \label{fig:xxe_exploit}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xxe/fix_blocked}
+    \caption{After fix, XXE payload rejected with SAXParseException (DOCTYPE disallowed)}
+    \label{fig:xxe_fix_blocked}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{xxe/spotbugs_after_fix}
+    \caption{SpotBugs after fix, XXE vulnerability downgraded to low priority warning}
+    \label{fig:xxe_spotbugs_after}
+\end{figure}

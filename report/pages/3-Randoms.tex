@@ -1,0 +1,153 @@
+
+\section{Other Vulnerabilities}
+
+This section covers three additional vulnerability classes identified in JVL beyond XSS, SQLi, CSRF, and cookies: Path Traversal (via unvalidated forward), XPath Injection, and XML External Entity (XXE) Injection.
+
+% ─────────────────────────────────────────────
+\subsection{Path Traversal (Unvalidated Forward)}
+
+The \texttt{ForwardMe} servlet accepts a user-controlled \texttt{location} parameter and forwards the request to that path without any validation. This allows an attacker to access internal resources such as \texttt{WEB-INF/web.xml} or \texttt{WEB-INF/config.properties}, which should never be directly accessible (see Figures~\ref{fig:pt_page_before} and~\ref{fig:pt_spotbugs}).
+
+\vspace{0.5em}
+\textbf{Vulnerable code} in \texttt{ForwardMe.java}:
+
+\begin{lstlisting}[language=Java]
+String location = request.getParameter("location");
+RequestDispatcher dispatcher = getServletContext()
+    .getRequestDispatcher(location);
+dispatcher.forward(request, response);
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Exploit 1:} Access the application's \texttt{web.xml}, exposing all servlet mappings and internal class names (see Figure~\ref{fig:pt_exploit1}):
+
+\begin{lstlisting}
+/ForwardMe?location=/WEB-INF/web.xml
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Exploit 2:} Access the database configuration file, leaking credentials (see Figure~\ref{fig:pt_exploit2}):
+
+\begin{lstlisting}
+/ForwardMe?location=/WEB-INF/config.properties
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Fix:} Restrict forwarding to a whitelist of allowed paths. Any request targeting an unlisted path is rejected (see Figures~\ref{fig:pt_fix_blocked} and~\ref{fig:pt_spotbugs_after}):
+
+\begin{lstlisting}[language=Java]
+String location = request.getParameter("location");
+java.util.HashSet<String> allowed = new java.util.HashSet<>(
+    java.util.Arrays.asList(
+        "/index.jsp", "/login.jsp",
+        "/vulnerability/forum.jsp",
+        "/vulnerability/Injection/xpath_login.jsp"
+    ));
+if (allowed.contains(location)) {
+    RequestDispatcher dispatcher = getServletContext()
+        .getRequestDispatcher(location);
+    dispatcher.forward(request, response);
+} else {
+    out.print("Invalid forward location");
+}
+\end{lstlisting}
+
+% ─────────────────────────────────────────────
+\subsection{XPath Injection}
+
+The \texttt{XPathQuery} servlet authenticates users against an XML file (\texttt{users.xml}) by building an XPath expression from raw user input. This allows an attacker to inject XPath syntax and bypass authentication entirely (see Figures~\ref{fig:xpath_page_before} and~\ref{fig:xpath_spotbugs}).
+
+\vspace{0.5em}
+\textbf{Vulnerable code} in \texttt{XPathQuery.java}:
+
+\begin{lstlisting}[language=Java]
+String user = request.getParameter("username");
+String pass = request.getParameter("password");
+
+String xPression = "/users/user[username='" + user
+    + "' and password='" + pass + "']/name";
+
+String name = xPath.compile(xPression).evaluate(xDoc);
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Exploit:} Enter \texttt{' or '1'='1} as both username and password. The condition becomes always true, returning the first user's name and bypassing authentication (see Figure~\ref{fig:xpath_exploit}):
+
+\begin{lstlisting}
+/users/user[username='' or '1'='1' and password='' or '1'='1']/name
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Fix:} Use \texttt{XPathVariableResolver} to parameterize the query, which is the XPath equivalent of prepared statements in SQL. User input is always treated as a literal string value, never as part of the XPath syntax (see Figures~\ref{fig:xpath_fix_blocked},~\ref{fig:xpath_fix_working}, and~\ref{fig:xpath_spotbugs_after}):
+
+\begin{lstlisting}[language=Java]
+final String userInput = user;
+final String passInput = pass;
+xPath.setXPathVariableResolver(
+  new javax.xml.xpath.XPathVariableResolver() {
+    public Object resolveVariable(
+        javax.xml.namespace.QName var) {
+      if ("username".equals(
+          var.getLocalPart())) return userInput;
+      if ("password".equals(
+          var.getLocalPart())) return passInput;
+      return null;
+    }
+  });
+
+String xPression = "/users/user[username=$username"
+    + " and password=$password]/name";
+String name = xPath.compile(xPression).evaluate(xDoc);
+\end{lstlisting}
+
+% ─────────────────────────────────────────────
+\subsection{XXE (XML External Entity) Injection}
+
+The \texttt{xxe} servlet parses XML from the request body using a \texttt{DocumentBuilder} with default settings, which allow external entity resolution. An attacker can craft a malicious XML payload with a DTD that references local files, causing the server to read and return their contents (see Figures~\ref{fig:xxe_page_before} and~\ref{fig:xxe_spotbugs}).
+
+\vspace{0.5em}
+\textbf{Vulnerable code} in \texttt{xxe.java}:
+
+\begin{lstlisting}[language=Java]
+InputStream xml = request.getInputStream();
+DocumentBuilderFactory factory =
+    DocumentBuilderFactory.newInstance();
+DocumentBuilder builder = factory.newDocumentBuilder();
+InputSource is = new InputSource(xml);
+Document doc = builder.parse(is);
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Exploit:} Send a crafted XML payload that defines an external entity pointing to \texttt{/etc/passwd}. The server resolves the entity and returns the file contents in the response (see Figure~\ref{fig:xxe_exploit}):
+
+\begin{lstlisting}[language=XML]
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE foo [
+  <!ENTITY xxe SYSTEM "file:///etc/passwd">
+]>
+<users>
+  <username>&xxe;</username>
+  <email>neo@matrix</email>
+</users>
+\end{lstlisting}
+
+\vspace{0.5em}
+\textbf{Fix:} Disable DTD processing and external entities on the \texttt{DocumentBuilderFactory}. With \texttt{disallow-doctype-decl} set to \texttt{true}, any XML containing a \texttt{DOCTYPE} declaration is immediately rejected (see Figures~\ref{fig:xxe_fix_blocked} and~\ref{fig:xxe_spotbugs_after}):
+
+\begin{lstlisting}[language=Java]
+InputStream xml = request.getInputStream();
+DocumentBuilderFactory factory =
+    DocumentBuilderFactory.newInstance();
+factory.setFeature(
+    "http://apache.org/xml/features/"
+    + "disallow-doctype-decl", true);
+factory.setFeature(
+    "http://xml.org/sax/features/"
+    + "external-general-entities", false);
+factory.setFeature(
+    "http://xml.org/sax/features/"
+    + "external-parameter-entities", false);
+DocumentBuilder builder = factory.newDocumentBuilder();
+InputSource is = new InputSource(xml);
+Document doc = builder.parse(is);
+\end{lstlisting}

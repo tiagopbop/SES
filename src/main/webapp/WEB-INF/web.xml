@@ -103,4 +103,11 @@
 		<url-pattern>/xxe.do</url-pattern>
 	</servlet-mapping>
 
+	<session-config>
+		<cookie-config>
+			<http-only>true</http-only>
+			<secure>true</secure>
+		</cookie-config>
+	</session-config>
+
 </web-app>

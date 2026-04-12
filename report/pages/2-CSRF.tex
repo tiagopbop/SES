@@ -1,0 +1,119 @@
+
+\section{CSRF}
+
+Cross-Site Request Forgery (CSRF) exploits the fact that browsers automatically attach cookies to every request, regardless of where the request originated. If a state-changing endpoint only checks the session cookie, any external page can trigger it on the victim's behalf. This section analyses two forms vulnerable to CSRF: Change Password (mandatory) and Change Info.
+
+% ─────────────────────────────────────────────
+\subsection{Change Password}
+
+\subsubsection{Attack}
+
+The \texttt{changepassword.jsp} page processes password changes via POST, but only checks that the user is logged in via session. There is no mechanism to verify that the request originated from the application itself. ZAP's passive scan confirms this by flagging ``Absence of Anti-CSRF Tokens'' across multiple forms in the application (see Figure~\ref{fig:csrf_zap}).
+
+\vspace{0.5em}
+An attacker hosts a malicious page that auto-submits a hidden form targeting the change password endpoint:
+
+\begin{lstlisting}[language=HTML]
+<html>
+  <body>
+    <form id="csrf"
+      action="https://localhost:8081/changepassword.jsp"
+      method="POST">
+      <input type="hidden" name="password"
+        value="hacked"/>
+      <input type="hidden" name="confirmpassword"
+        value="hacked"/>
+      <input type="hidden" name="change"
+        value="Change"/>
+    </form>
+    <script>
+      document.getElementById('csrf').submit();
+    </script>
+  </body>
+</html>
+\end{lstlisting}
+
+\vspace{0.5em}
+If a logged-in victim visits this page, the form auto-submits silently. The browser includes the victim's session cookies automatically and the server processes it as a legitimate password change.
+
+\subsubsection{Fix: Synchronizer Token}
+
+The synchronizer token scheme works as follows: (1) when the form page loads, the server generates a random token and stores it in the session; (2) the token is embedded as a hidden field in the form; (3) on POST, the server checks the submitted token matches the session one; (4) an attacker's page cannot know the token, so forged requests are rejected.
+
+\vspace{0.5em}
+Generate and store the token when the page loads:
+
+\begin{lstlisting}[language=Java]
+if(session.getAttribute("csrfToken") == null) {
+    String token = java.util.UUID.randomUUID().toString();
+    session.setAttribute("csrfToken", token);
+}
+String csrfToken = session.getAttribute("csrfToken").toString();
+\end{lstlisting}
+
+\vspace{0.5em}
+Add the hidden field inside the form:
+
+\begin{lstlisting}[language=HTML]
+<input type="hidden" name="csrfToken"
+  value="<%= csrfToken %>"/>
+\end{lstlisting}
+
+\vspace{0.5em}
+Validate before processing the POST:
+
+\begin{lstlisting}[language=Java]
+String submittedToken = request.getParameter("csrfToken");
+if(submittedToken == null
+    || !submittedToken.equals(csrfToken)) {
+    out.print("<b class='fail'>Invalid request"
+        + " - CSRF token mismatch</b>");
+} else {
+    // process password change normally
+    // regenerate token after successful use
+    session.setAttribute("csrfToken",
+        java.util.UUID.randomUUID().toString());
+}
+\end{lstlisting}
+
+% ─────────────────────────────────────────────
+\subsection{Change Info}
+
+\subsubsection{Attack}
+
+The \texttt{change-info.jsp} page originally uses \texttt{method="GET"}, making the attack even simpler. No form is needed, a single image tag is enough:
+
+\begin{lstlisting}[language=HTML]
+<img src="https://localhost:8081/change-info.jsp
+  ?info=hacked&change=Change"/>
+\end{lstlisting}
+
+\vspace{0.5em}
+The victim's browser loads this ``image'', which triggers the GET request with session cookies attached, silently updating their info. ZAP confirms the vulnerability through a passive scan alert: \textit{Cookie Without SameSite Attribute} on \texttt{change-info.jsp}. The absence of the \texttt{SameSite} attribute means the browser will attach cookies to cross-origin requests.
+
+\subsubsection{Fix: Synchronizer Token + Switch to POST}
+
+State-changing operations should never use GET, so the form method must be changed first. Then the same token scheme is applied.
+
+\vspace{0.5em}
+Change the form method:
+
+\begin{lstlisting}[language=HTML]
+<form action="change-info.jsp" method="POST">
+\end{lstlisting}
+
+\vspace{0.5em}
+The same token generation, hidden field, and validation logic from the Change Password fix is applied. The token is generated on page load, embedded in the form, and validated before processing:
+
+\begin{lstlisting}[language=Java]
+String submittedToken = request.getParameter("csrfToken");
+if(submittedToken == null
+    || !submittedToken.equals(csrfToken)) {
+    out.print("<b class='fail'>Invalid request"
+        + " - CSRF token mismatch</b>");
+} else {
+    // process info change normally
+    session.setAttribute("csrfToken",
+        java.util.UUID.randomUUID().toString());
+}
+\end{lstlisting}
